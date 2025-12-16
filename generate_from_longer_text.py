@@ -3,6 +3,7 @@ import torchaudio as ta
 from chatterbox.tts import ChatterboxTTS
 import argparse
 import os
+import re
 
 # Detect device (Mac with M1/M2/M3/M4)
 device = "mps" if torch.backends.mps.is_available() else "cpu"
@@ -17,16 +18,47 @@ def patched_torch_load(*args, **kwargs):
 torch.load = patched_torch_load
 
 def chunk_text(text, max_length=300):
+    """
+    Splits text into chunks of a maximum length, based on sentences.
+    """
+    sentences = re.split(r'(?<=[.!?])\s+', text)
     chunks = []
-    while len(text) > max_length:
-        # Find the last space within the max_length
-        split_at = text.rfind(' ', 0, max_length)
-        if split_at == -1:
-            # No space found, just split at max_length
-            split_at = max_length
-        chunks.append(text[:split_at])
-        text = text[split_at:].lstrip()
-    chunks.append(text)
+    current_chunk = ""
+
+    for sentence in sentences:
+        if not sentence:
+            continue
+
+        # If the sentence itself is longer than max_length
+        if len(sentence) > max_length:
+            # If there's a current chunk, add it to the list
+            if current_chunk:
+                chunks.append(current_chunk.strip())
+                current_chunk = ""
+
+            # Split the long sentence
+            temp_text = sentence
+            while len(temp_text) > max_length:
+                split_at = temp_text.rfind(' ', 0, max_length)
+                if split_at == -1:
+                    split_at = max_length
+                chunks.append(temp_text[:split_at])
+                temp_text = temp_text[split_at:].lstrip()
+            if temp_text:
+                chunks.append(temp_text)
+
+        # If adding the new sentence doesn't exceed max_length
+        elif len(current_chunk) + len(sentence) + 1 <= max_length:
+            current_chunk += sentence + " "
+        # If it exceeds, push the current_chunk and start a new one
+        else:
+            chunks.append(current_chunk.strip())
+            current_chunk = sentence + " "
+
+    # Add the last chunk if it exists
+    if current_chunk:
+        chunks.append(current_chunk.strip())
+
     return chunks
 
 model = ChatterboxTTS.from_pretrained(device=device)
